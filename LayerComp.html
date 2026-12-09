@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>레이어 합성기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: #ffffff; color: #111827; min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* 상단 헤더: 타이틀 + 출력/저장 + 배경/인물 불러오기 */
+  header {
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .header-top {
+    max-width: 880px;
+    width: 100%;
+    margin: 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .title-wrap { display: flex; align-items: center; }
+  h1 { font-size: 16px; font-weight: 700; color: #111827; white-space: nowrap; }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .size-inline {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: #f9fafb;
+    border: 1px solid #d1d5db;
+    border-radius: 7px;
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .size-inline span.lbl { color: #4b5563; font-weight: 600; white-space: nowrap; }
+  .size-inline select {
+    border: 1px solid #d1d5db;
+    border-radius: 4px;
+    padding: 2px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #ffffff;
+    color: #111827;
+    cursor: pointer;
+  }
+  #out-size { color: #2563eb; font-weight: 700; min-width: 56px; }
+  .btn-save {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-save:hover { background: #1d4ed8; }
+
+  /* 헤더 하단: 배경 / 인물 불러오기 */
+  .file-inputs {
+    max-width: 880px;
+    width: 100%;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .file-label {
+    background: #f9fafb;
+    border: 1px dashed #9ca3af;
+    color: #111827;
+    border-radius: 7px;
+    padding: 7px 10px;
+    text-align: center;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: 0.15s ease;
+  }
+  .file-label:hover { background: #f3f4f6; border-color: #2563eb; color: #1d4ed8; }
+  .file-label.drag-over { background: #eff6ff; border-color: #2563eb; color: #1d4ed8; }
+  input[type="file"] { display: none; }
+
+  /* 메인 작업 영역: 여백 최소화 및 유기적 반응형 */
+  .workspace {
+    background: #ffffff;
+    display: grid;
+    grid-template-columns: minmax(280px, 374px) minmax(260px, 1fr);
+    gap: 12px;
+    padding: 12px 14px;
+    max-width: 908px;
+    width: 100%;
+    margin: 0 auto;
+    align-items: start;
+  }
+
+  .preview-panel {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .canvas-box {
+    position: relative;
+    width: 100%;
+    max-width: 352px;
+    border: 1px solid #d1d5db;
+    overflow: hidden;
+    touch-action: none;
+    /* 투명 배경 표시용 체크무늬 (저장 파일에는 포함되지 않음) */
+    background-color: #ffffff;
+    background-image:
+      linear-gradient(45deg, #e5e7eb 25%, transparent 25%, transparent 75%, #e5e7eb 75%),
+      linear-gradient(45deg, #e5e7eb 25%, transparent 25%, transparent 75%, #e5e7eb 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 8px 8px;
+  }
+  .canvas-box.drag-over { outline: 2px dashed #2563eb; outline-offset: -2px; }
+
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+
+  .safe-guide {
+    position: absolute;
+    border: 2px dashed #ef4444;
+    box-shadow: 0 0 0 9999px rgba(255, 255, 255, 0.45);
+    pointer-events: none;
+  }
+  .safe-label {
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    background: #ef4444;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+
+  .guide-toggle {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: #374151;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* 우측 컨트롤러: 불필요한 빈 박스 제거 및 간격 압축 */
+  .controls {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .drag-target-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 12px;
+    color: #374151;
+  }
+  .drag-target-bar > span { font-weight: 600; }
+  .drag-options { display: flex; gap: 10px; }
+  .drag-options label { display: flex; align-items: center; gap: 4px; cursor: pointer; font-weight: 500; }
+
+  .size-box {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .slider-row { display: flex; flex-direction: column; gap: 5px; }
+  .slider-header { display: flex; justify-content: space-between; font-size: 12px; color: #374151; font-weight: 600; }
+  .val { color: #2563eb; font-weight: 700; }
+  .range-wrap { display: flex; align-items: center; gap: 6px; }
+  .edge { font-size: 11px; color: #6b7280; flex-shrink: 0; }
+  input[type="range"] { width: 100%; accent-color: #2563eb; cursor: pointer; }
+
+  .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn-reset {
+    background: #ffffff;
+    color: #111827;
+    border: 1px solid #d1d5db;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-reset:hover { background: #f3f4f6; }
+
+  .btn-reset:disabled { opacity: 0.4; cursor: default; }
+  .hint { font-size: 11px; color: #6b7280; line-height: 1.5; }
+
+  /* 태블릿·모바일 반응형 전환 */
+  @media (max-width: 680px) {
+    header { padding: 8px 10px; gap: 6px; }
+    .header-actions { width: 100%; justify-content: space-between; }
+    .workspace {
+      grid-template-columns: 1fr;
+      padding: 10px;
+      gap: 10px;
+    }
+    .preview-panel, .controls { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <div class="title-wrap">
+      <h1>레이어 합성기</h1>
+    </div>
+
+    <div class="header-actions">
+      <div class="size-inline">
+        <span class="lbl">출력</span>
+        <select id="out-width" aria-label="출력 가로 크기">
+          <option value="150" selected>150px</option>
+          <option value="180">180px</option>
+          <option value="200">200px</option>
+        </select>
+        <select id="out-ratio" aria-label="출력 비율">
+          <option value="1:1" selected>1:1</option>
+          <option value="3:4">3:4</option>
+        </select>
+        <span id="out-size">150×150</span>
+      </div>
+      <button class="btn-save" id="btn-save" type="button">저장</button>
+    </div>
+  </div>
+  <div class="file-inputs">
+    <label class="file-label" id="drop1" title="클릭 또는 드래그하여 배경 업로드">
+      📁 배경
+      <input id="upload1" accept="image/*" type="file" />
+    </label>
+    <label class="file-label" id="drop2" title="클릭 또는 드래그하여 인물 업로드">
+      🖼️ 인물
+      <input id="upload2" accept="image/*" type="file" />
+    </label>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- 좌측: 미리보기 + 출력 가이드 -->
+  <section class="preview-panel">
+    <div class="canvas-box" id="canvas-box">
+      <canvas id="canvas" width="350" height="175"></canvas>
+      <div id="safe-guide" class="safe-guide">
+        <span class="safe-label" id="safe-label">150×150px</span>
+      </div>
+    </div>
+    <label class="guide-toggle">
+      <input id="toggle-guide" checked="checked" type="checkbox" />
+      출력 영역 표시
+    </label>
+  </section>
+
+  <!-- 우측: 컨트롤러 -->
+  <section class="controls">
+    <div class="drag-target-bar">
+      <span>조작</span>
+      <div class="drag-options">
+        <label><input type="radio" name="drag-mode" value="auto" checked /> 자동</label>
+        <label><input type="radio" name="drag-mode" value="bg" /> 배경만</label>
+        <label><input type="radio" name="drag-mode" value="fg" /> 인물만</label>
+      </div>
+    </div>
+
+    <div class="size-box">
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>배경</span>
+          <span class="val" id="val-scale1">100%</span>
+        </div>
+        <div class="range-wrap">
+          <span class="edge">축소</span>
+          <input id="scale1" max="500" min="5" type="range" value="100" />
+          <span class="edge">확대</span>
+        </div>
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span>인물</span>
+          <span class="val" id="val-scale2">100%</span>
+        </div>
+        <div class="range-wrap">
+          <span class="edge">축소</span>
+          <input id="scale2" max="500" min="5" type="range" value="100" />
+          <span class="edge">확대</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn-reset" id="btn-reset-bg" type="button">배경 초기화</button>
+      <button class="btn-reset" id="btn-reset-overlay" type="button">인물 초기화</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn-reset" id="btn-flip-bg" type="button">배경 좌우반전</button>
+      <button class="btn-reset" id="btn-flip-fg" type="button">인물 좌우반전</button>
+    </div>
+    <div class="btn-group">
+      <button class="btn-reset" id="btn-undo" type="button" disabled>↶ 실행 취소</button>
+      <button class="btn-reset" id="btn-redo" type="button" disabled>↷ 다시 실행</button>
+    </div>
+    <p class="hint">
+      마우스 휠 / 두 손가락 핀치: 확대·축소 &nbsp;|&nbsp; 방향키: 1px 이동 (Shift: 10px)<br>
+      Ctrl+Z: 실행 취소 &nbsp;|&nbsp; Ctrl+Shift+Z / Ctrl+Y: 다시 실행
+    </p>
+  </section>
+</main>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const PREVIEW_W = 350;
+  const PREVIEW_H = 175;   // 가로의 1/2
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  canvas.width = Math.round(PREVIEW_W * dpr);
+  canvas.height = Math.round(PREVIEW_H * dpr);
+  // 미리보기 좌표 안에서 실제로 저장되는 영역
+  const area = { x: 0, y: 0, w: 0, h: 0 };
+
+  let exportW = 150;
+  let exportH = 150;
+
+  const bg = { img: null, x: PREVIEW_W / 2, y: PREVIEW_H / 2, scale: 1, flip: false };
+  const overlay = { img: null, x: PREVIEW_W / 2, y: PREVIEW_H / 2, scale: 1, flip: false };
+
+  let activeTarget = null;
+  let dragStart = { x: 0, y: 0 };
+
+  const outWInput = document.getElementById('out-width');
+  const outRatio = document.getElementById('out-ratio');
+  const outSize = document.getElementById('out-size');
+  const safeLabel = document.getElementById('safe-label');
+  const btnSave = document.getElementById('btn-save');
+
+  const scale1Input = document.getElementById('scale1');
+  const scale2Input = document.getElementById('scale2');
+  const safeGuide = document.getElementById('safe-guide');
+  const toggleGuide = document.getElementById('toggle-guide');
+  const canvasBox = document.getElementById('canvas-box');
+  const drop1 = document.getElementById('drop1');
+  const drop2 = document.getElementById('drop2');
+
+  function getDragMode() {
+    const checked = document.querySelector('input[name="drag-mode"]:checked');
+    return checked ? checked.value : 'auto';
+  }
+
+  // 출력 크기는 선택값(가로 px, 가로:세로 비율)으로만 결정 (불러온 사진과 무관)
+  function updateSafeGuide() {
+    const [rw, rh] = outRatio.value.split(':').map(Number);
+    const ratio = rw / rh;
+    exportW = Number(outWInput.value);
+    exportH = Math.round(exportW / ratio);
+    area.w = Math.min(PREVIEW_W - 8, (PREVIEW_H - 8) * ratio);
+    area.h = area.w / ratio;
+    area.x = (PREVIEW_W - area.w) / 2;
+    area.y = (PREVIEW_H - area.h) / 2;
+
+    outSize.textContent = `${exportW}×${exportH}`;
+    safeLabel.textContent = `${exportW}×${exportH}px`;
+    safeGuide.style.width = `${area.w / PREVIEW_W * 100}%`;
+    safeGuide.style.height = `${area.h / PREVIEW_H * 100}%`;
+    safeGuide.style.left = `${area.x / PREVIEW_W * 100}%`;
+    safeGuide.style.top = `${area.y / PREVIEW_H * 100}%`;
+  }
+
+  outWInput.addEventListener('change', render);
+  outRatio.addEventListener('change', render);
+
+  toggleGuide.addEventListener('change', () => {
+    safeGuide.style.display = toggleGuide.checked ? 'block' : 'none';
+  });
+
+  function resetBg() {
+    bg.x = PREVIEW_W / 2;
+    bg.y = PREVIEW_H / 2;
+    bg.scale = 1;
+    bg.flip = false;
+    scale1Input.value = 100;
+    document.getElementById('val-scale1').textContent = '100%';
+    render();
+  }
+
+  function resetOverlay() {
+    overlay.x = PREVIEW_W / 2;
+    overlay.y = PREVIEW_H / 2;
+    overlay.scale = 1;
+    overlay.flip = false;
+    scale2Input.value = 100;
+    document.getElementById('val-scale2').textContent = '100%';
+    render();
+  }
+
+  const MAX_IMG_SIDE = 2048;
+
+  function loadImageFromFile(file, callback) {
+    if (!file) return;
+    const fail = () => alert(`이미지를 열 수 없습니다: ${file.name}`);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        if (!img.width || !img.height) return fail();
+        const longSide = Math.max(img.width, img.height);
+        if (longSide > MAX_IMG_SIDE) {
+          // 너무 큰 사진은 비율 유지한 채 축소해서 사용 (성능)
+          const k = MAX_IMG_SIDE / longSide;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * k));
+          c.height = Math.max(1, Math.round(img.height * k));
+          const cx = c.getContext('2d');
+          cx.imageSmoothingEnabled = true;
+          cx.imageSmoothingQuality = 'high';
+          cx.drawImage(img, 0, 0, c.width, c.height);
+          callback(c);
+        } else {
+          callback(img);
+        }
+      };
+      img.onerror = fail;
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function setBgImage(file) {
+    loadImageFromFile(file, (img) => {
+      pushHistory();
+      bg.img = img;
+      resetBg();
+    });
+  }
+
+  function setOverlayImage(file) {
+    loadImageFromFile(file, (img) => {
+      pushHistory();
+      overlay.img = img;
+      resetOverlay();
+    });
+  }
+
+  document.getElementById('upload1').addEventListener('change', function () {
+    if (this.files && this.files[0]) setBgImage(this.files[0]);
+    this.value = '';
+  });
+
+  document.getElementById('upload2').addEventListener('change', function () {
+    if (this.files && this.files[0]) setOverlayImage(this.files[0]);
+    this.value = '';
+  });
+
+  function bindDropZone(el, onFileDrop) {
+    ['dragenter', 'dragover'].forEach((evtName) => {
+      el.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.add('drag-over');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evtName) => {
+      el.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.classList.remove('drag-over');
+      });
+    });
+
+    el.addEventListener('drop', (e) => {
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files[0]) onFileDrop(files[0]);
+    });
+  }
+
+  bindDropZone(drop1, setBgImage);
+  bindDropZone(drop2, setOverlayImage);
+
+  // 지정 영역 밖에 파일을 놓아도 브라우저가 파일을 열지 않도록 차단
+  ['dragover', 'drop'].forEach((n) => window.addEventListener(n, (e) => e.preventDefault()));
+
+  canvasBox.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    canvasBox.classList.add('drag-over');
+  });
+  canvasBox.addEventListener('dragleave', () => canvasBox.classList.remove('drag-over'));
+  canvasBox.addEventListener('drop', (e) => {
+    e.preventDefault();
+    canvasBox.classList.remove('drag-over');
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files[0]) return;
+    if (!bg.img) setBgImage(files[0]);
+    else setOverlayImage(files[0]);
+  });
+
+  scale1Input.addEventListener('input', (e) => {
+    pushHistoryThrottled();
+    bg.scale = e.target.value / 100;
+    document.getElementById('val-scale1').textContent = e.target.value + '%';
+    render();
+  });
+
+  scale2Input.addEventListener('input', (e) => {
+    pushHistoryThrottled();
+    overlay.scale = e.target.value / 100;
+    document.getElementById('val-scale2').textContent = e.target.value + '%';
+    render();
+  });
+
+  document.getElementById('btn-reset-bg').addEventListener('click', () => { pushHistory(); resetBg(); });
+  document.getElementById('btn-reset-overlay').addEventListener('click', () => { pushHistory(); resetOverlay(); });
+  btnSave.addEventListener('click', downloadImage);
+
+  // 원본 비율 그대로, 100%일 때 출력 영역 안에 사진 전체가 들어오는 크기
+  function layerSize(layer) {
+    const k = Math.min(area.w / layer.img.width, area.h / layer.img.height) * layer.scale;
+    return { w: layer.img.width * k, h: layer.img.height * k };
+  }
+
+  function getOverlayDrawRect() {
+    if (!overlay.img) return null;
+    const { w, h } = layerSize(overlay);
+    return {
+      left: overlay.x - w / 2,
+      right: overlay.x + w / 2,
+      top: overlay.y - h / 2,
+      bottom: overlay.y + h / 2
+    };
+  }
+
+  function isPointInOverlay(pos) {
+    const rect = getOverlayDrawRect();
+    if (!rect) return false;
+    return pos.x >= rect.left && pos.x <= rect.right && pos.y >= rect.top && pos.y <= rect.bottom;
+  }
+
+  function drawLayer(targetCtx, layer) {
+    if (!layer.img) return;
+    const { w, h } = layerSize(layer);
+    targetCtx.save();
+    targetCtx.translate(layer.x, layer.y);
+    if (layer.flip) targetCtx.scale(-1, 1);
+    targetCtx.drawImage(layer.img, -w / 2, -h / 2, w, h);
+    targetCtx.restore();
+  }
+
+  // 배경을 칠하지 않으므로 빈 곳은 투명
+  function drawScenes(targetCtx) {
+    targetCtx.imageSmoothingEnabled = true;
+    targetCtx.imageSmoothingQuality = 'high';
+    drawLayer(targetCtx, bg);
+    drawLayer(targetCtx, overlay);
+  }
+
+  function render() {
+    updateSafeGuide();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(canvas.width / PREVIEW_W, 0, 0, canvas.height / PREVIEW_H, 0, 0);
+    drawScenes(ctx);
+  }
+
+  /* ---------- 실행 취소 / 다시 실행 ---------- */
+  const undoStack = [];
+  const redoStack = [];
+  let lastPushTime = 0;
+  const btnUndo = document.getElementById('btn-undo');
+  const btnRedo = document.getElementById('btn-redo');
+
+  function snapshot() {
+    return {
+      bg: { img: bg.img, x: bg.x, y: bg.y, scale: bg.scale, flip: bg.flip },
+      fg: { img: overlay.img, x: overlay.x, y: overlay.y, scale: overlay.scale, flip: overlay.flip }
+    };
+  }
+
+  function restore(st) {
+    Object.assign(bg, st.bg);
+    Object.assign(overlay, st.fg);
+    syncSliders();
+    render();
+  }
+
+  function updateHistoryButtons() {
+    btnUndo.disabled = undoStack.length === 0;
+    btnRedo.disabled = redoStack.length === 0;
+  }
+
+  function pushHistory() {
+    undoStack.push(snapshot());
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+    lastPushTime = Date.now();
+    updateHistoryButtons();
+  }
+
+  // 슬라이더·휠·방향키처럼 연속 입력되는 조작은 한 번에 묶어서 기록
+  function pushHistoryThrottled() {
+    const now = Date.now();
+    if (now - lastPushTime > 600) pushHistory();
+    lastPushTime = now;
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(snapshot());
+    restore(undoStack.pop());
+    updateHistoryButtons();
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(snapshot());
+    restore(redoStack.pop());
+    updateHistoryButtons();
+  }
+
+  btnUndo.addEventListener('click', undo);
+  btnRedo.addEventListener('click', redo);
+
+  /* ---------- 슬라이더 동기화 / 배율 ---------- */
+  function syncSliders() {
+    scale1Input.value = Math.round(bg.scale * 100);
+    scale2Input.value = Math.round(overlay.scale * 100);
+    document.getElementById('val-scale1').textContent = Math.round(bg.scale * 100) + '%';
+    document.getElementById('val-scale2').textContent = Math.round(overlay.scale * 100) + '%';
+  }
+
+  function clampScale(v) { return Math.min(5, Math.max(0.05, v)); }
+
+  // 지정한 점(px,py)을 기준으로 배율 변경 (휠·핀치 공용)
+  function zoomLayer(layer, newScale, px, py) {
+    newScale = clampScale(newScale);
+    const ratio = newScale / layer.scale;
+    layer.x = px - (px - layer.x) * ratio;
+    layer.y = py - (py - layer.y) * ratio;
+    layer.scale = newScale;
+    syncSliders();
+    render();
+  }
+
+  /* ---------- 대상 선택 ---------- */
+  function pickTarget(pos) {
+    const mode = getDragMode();
+    if (mode === 'bg') return bg.img ? 'bg' : null;
+    if (mode === 'fg') return overlay.img ? 'fg' : null;
+    if (overlay.img && pos && isPointInOverlay(pos)) return 'fg';
+    if (bg.img) return 'bg';
+    if (overlay.img) return 'fg';
+    return null;
+  }
+
+  function layerOf(target) { return target === 'fg' ? overlay : bg; }
+
+  /* ---------- 좌표 / 드래그 ---------- */
+  function toPreviewPos(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) * (PREVIEW_W / rect.width),
+      y: (clientY - rect.top) * (PREVIEW_H / rect.height)
+    };
+  }
+
+  function getPointerPos(e) {
+    const t = e.touches && e.touches.length ? e.touches[0] : e;
+    return toPreviewPos(t.clientX, t.clientY);
+  }
+
+  function startDrag(e) {
+    if (!bg.img && !overlay.img) return;
+    const pos = getPointerPos(e);
+    const target = pickTarget(pos);
+    if (!target) return;
+    activeTarget = target;
+    pushHistory();
+    const layer = layerOf(target);
+    dragStart.x = pos.x - layer.x;
+    dragStart.y = pos.y - layer.y;
+  }
+
+  function moveDrag(e) {
+    if (!activeTarget) return;
+    if (e.cancelable) e.preventDefault();
+    const pos = getPointerPos(e);
+    const layer = layerOf(activeTarget);
+    layer.x = pos.x - dragStart.x;
+    layer.y = pos.y - dragStart.y;
+    render();
+  }
+
+  function endDrag() {
+    activeTarget = null;
+  }
+
+  canvas.addEventListener('mousedown', (e) => { if (e.button === 0) startDrag(e); });
+  window.addEventListener('mousemove', moveDrag);
+  window.addEventListener('mouseup', endDrag);
+
+  /* ---------- 터치: 1손가락 이동 / 2손가락 핀치 ---------- */
+  let pinch = null;
+
+  function touchDist(t) {
+    return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  }
+
+  function touchMid(t) {
+    return toPreviewPos((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+  }
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      endDrag();
+      const mid = touchMid(e.touches);
+      const target = pickTarget(mid);
+      if (!target) return;
+      const layer = layerOf(target);
+      pushHistory();
+      pinch = { target, dist0: touchDist(e.touches), scale0: layer.scale, x0: layer.x, y0: layer.y, mid0: mid };
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.touches.length === 1 && !pinch) {
+      startDrag(e);
+      if (activeTarget && e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (pinch && e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const layer = layerOf(pinch.target);
+      const mid = touchMid(e.touches);
+      const newScale = clampScale(pinch.scale0 * (touchDist(e.touches) / pinch.dist0));
+      const ratio = newScale / pinch.scale0;
+      layer.scale = newScale;
+      layer.x = mid.x - (pinch.mid0.x - pinch.x0) * ratio;
+      layer.y = mid.y - (pinch.mid0.y - pinch.y0) * ratio;
+      syncSliders();
+      render();
+      return;
+    }
+    if (!pinch) moveDrag(e);
+  }, { passive: false });
+
+  function onTouchEnd(e) {
+    if (e.touches.length < 2) pinch = null;
+    if (e.touches.length === 0) endDrag();
+  }
+  canvas.addEventListener('touchend', onTouchEnd);
+  canvas.addEventListener('touchcancel', onTouchEnd);
+
+  /* ---------- 마우스 휠 확대·축소 ---------- */
+  canvas.addEventListener('wheel', (e) => {
+    const pos = toPreviewPos(e.clientX, e.clientY);
+    const target = pickTarget(pos);
+    if (!target) return;
+    e.preventDefault();
+    pushHistoryThrottled();
+    const layer = layerOf(target);
+    const factor = e.deltaY < 0 ? 1.06 : 1 / 1.06;
+    zoomLayer(layer, layer.scale * factor, pos.x, pos.y);
+  }, { passive: false });
+
+  /* ---------- 키보드: 방향키 이동 / 실행 취소 ---------- */
+  document.addEventListener('keydown', (e) => {
+    const el = document.activeElement;
+    const tag = el ? el.tagName : '';
+    const isNumberInput = tag === 'INPUT' && el.type === 'number';
+
+    if ((e.ctrlKey || e.metaKey) && !isNumberInput) {
+      const k = e.key.toLowerCase();
+      if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+      if (k === 'y') { e.preventDefault(); redo(); return; }
+    }
+
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (!arrows[e.key]) return;
+
+    const mode = getDragMode();
+    let target;
+    if (mode === 'bg') target = bg.img ? 'bg' : null;
+    else if (mode === 'fg') target = overlay.img ? 'fg' : null;
+    else target = overlay.img ? 'fg' : (bg.img ? 'bg' : null);
+    if (!target) return;
+
+    e.preventDefault();
+    pushHistoryThrottled();
+    const step = e.shiftKey ? 10 : 1;
+    const layer = layerOf(target);
+    layer.x += arrows[e.key][0] * step;
+    layer.y += arrows[e.key][1] * step;
+    render();
+  });
+
+  /* ---------- 좌우반전 ---------- */
+  document.getElementById('btn-flip-bg').addEventListener('click', () => {
+    if (!bg.img) return;
+    pushHistory();
+    bg.flip = !bg.flip;
+    render();
+  });
+  document.getElementById('btn-flip-fg').addEventListener('click', () => {
+    if (!overlay.img) return;
+    pushHistory();
+    overlay.flip = !overlay.flip;
+    render();
+  });
+
+  /* ---------- 저장 ---------- */
+  // 빨간 점선 영역만 지정한 출력 크기의 투명 PNG로 저장
+  function downloadImage() {
+    if (!bg.img && !overlay.img) return alert('합성할 이미지를 먼저 불러오세요.');
+    const out = document.createElement('canvas');
+    out.width = exportW;
+    out.height = exportH;
+    const octx = out.getContext('2d');
+    octx.scale(exportW / area.w, exportH / area.h);
+    octx.translate(-area.x, -area.y);
+    drawScenes(octx);
+
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `layer-comp_${exportW}x${exportH}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  // 초기화
+  render();
+  updateHistoryButtons();
+</script>
+</body>
+</html>
