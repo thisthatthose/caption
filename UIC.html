@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>이미지 변환기</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  
+  <!-- Client-Side Decoders & Generators -->
+  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans KR', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .checkerboard {
+      background-color: #ffffff;
+      background-image: 
+        linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
+        linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
+        linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0px;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- 미니멀 헤더 -->
+  <header class="bg-white border-b border-slate-200/80 sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
+          <i class="fa-solid fa-arrows-rotate text-sm"></i>
+        </div>
+        <h1 class="text-base font-bold text-slate-900 tracking-tight">이미지 변환기</h1>
+      </div>
+      <span class="text-xs text-slate-400 font-medium">PNG · ICO · PDF</span>
+    </div>
+  </header>
+
+  <!-- 토스트 알림 -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 메인 컨테이너 -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      
+      <!-- 좌측: 업로드 & 파일 목록 (7컬럼) -->
+      <div class="lg:col-span-7 flex flex-col gap-5">
+        
+        <!-- 심플 드롭존 -->
+        <div id="dropZone" 
+             class="group border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-white hover:bg-indigo-50/20 rounded-2xl p-8 text-center transition-all cursor-pointer">
+          <input type="file" id="fileInput" multiple accept="image/*,.pdf,.heic,.heif,.tif,.tiff,.tga,.svg,.bmp,.ico,.webp,.avif,.gif,.png,.jpg,.jpeg" class="hidden" />
+          
+          <div class="w-12 h-12 mx-auto mb-3 rounded-xl bg-slate-100 group-hover:bg-indigo-100 text-slate-500 group-hover:text-indigo-600 flex items-center justify-center transition-colors">
+            <i class="fa-solid fa-plus text-xl"></i>
+          </div>
+          
+          <p class="text-sm font-semibold text-slate-800">파일 드래그, 클릭 또는 붙여넣기 (Ctrl+V)</p>
+          <p class="text-xs text-slate-400 mt-1.5">PNG, JPG, WebP, GIF, SVG, BMP, ICO, AVIF, HEIC, TIFF, TGA, PDF</p>
+        </div>
+
+        <!-- 디코딩 로딩 표시 -->
+        <div id="decodingBanner" class="hidden bg-white border border-indigo-200 rounded-xl px-4 py-3 flex items-center gap-3 shadow-sm">
+          <i class="fa-solid fa-circle-notch fa-spin text-indigo-600"></i>
+          <span id="decodingText" class="text-xs font-medium text-slate-700 truncate">처리 중...</span>
+        </div>
+
+        <!-- 파일 목록 카드 -->
+        <div id="fileListCard" class="hidden bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">목록 (<span id="fileCountBadge">0</span>)</span>
+            <button type="button" id="clearAllBtn" class="text-xs font-medium text-slate-400 hover:text-rose-600 transition-colors">
+              전체 삭제
+            </button>
+          </div>
+
+          <ul id="fileList" class="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+            <!-- 동적 렌더링 -->
+          </ul>
+        </div>
+      </div>
+
+      <!-- 우측: 변환 옵션 & 실행 (5컬럼) -->
+      <div class="lg:col-span-5 lg:sticky lg:top-20">
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-5">
+          
+          <!-- 포맷 선택 탭 -->
+          <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl" role="tablist">
+            <button type="button" data-format="png" class="format-tab active py-2 rounded-lg text-xs font-bold transition-all bg-white text-indigo-600 shadow-sm">
+              PNG
+            </button>
+            <button type="button" data-format="ico" class="format-tab py-2 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900">
+              ICO
+            </button>
+            <button type="button" data-format="pdf" class="format-tab py-2 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900">
+              PDF
+            </button>
+          </div>
+
+          <!-- 1. PNG 옵션 -->
+          <div id="options-png" class="option-panel space-y-4">
+            <!-- 크기 선택 -->
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-2">크기</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngScaleMode" value="original" checked class="peer sr-only" />
+                  <div class="py-2.5 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    원본 크기 유지
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngScaleMode" value="a4" class="peer sr-only" />
+                  <div class="py-2.5 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    A4 사이즈
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngScaleMode" value="scale50" class="peer sr-only" />
+                  <div class="py-2.5 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    -50% 축소
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngScaleMode" value="scale150" class="peer sr-only" />
+                  <div class="py-2.5 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    50% 확대
+                  </div>
+                </label>
+                <div id="pngCustomCard" class="col-span-2 py-2 px-3 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2 transition-all cursor-pointer">
+                  <label class="flex items-center gap-2 cursor-pointer shrink-0">
+                    <input type="radio" name="pngScaleMode" value="custom" id="pngScaleCustomRadio" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5" />
+                    <span class="text-xs font-semibold text-slate-700">직접 입력</span>
+                  </label>
+                  <div class="flex items-center gap-1.5 flex-1 justify-end">
+                    <input type="number" id="pngCustomWidth" min="1" max="16384" placeholder="" aria-label="가로 픽셀"
+                           class="w-20 px-2 py-1 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white text-center" />
+                    <span class="text-xs font-bold text-slate-400">×</span>
+                    <input type="number" id="pngCustomHeight" min="1" max="16384" placeholder="" aria-label="세로 픽셀"
+                           class="w-20 px-2 py-1 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white text-center" />
+                    <span class="text-[11px] font-bold text-slate-500 shrink-0">PX</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 비율 자동 계산 옵션 -->
+              <div id="pngCustomAspectRow" class="hidden mt-2 flex justify-end">
+                <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                  <input type="checkbox" id="pngKeepAspect" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5" />
+                  <span class="text-[11px] text-slate-500 font-medium">원본 비율 자동 계산</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- 배경 처리 -->
+            <div class="pt-3 border-t border-slate-100">
+              <label class="block text-xs font-semibold text-slate-700 mb-2">배경</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngBgMode" value="transparent" checked class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    투명 유지
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pngBgMode" value="white" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    흰색 채우기
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. ICO 옵션 -->
+          <div id="options-ico" class="option-panel hidden space-y-4">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <label class="text-xs font-semibold text-slate-700">아이콘 크기</label>
+                <button type="button" id="icoSelectAllBtn" class="text-[11px] font-medium text-indigo-600 hover:underline">전체 선택</button>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="16" checked class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">16×16</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="32" checked class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">32×32</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="48" checked class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">48×48</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="64" class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">64×64</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="128" class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">128×128</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="checkbox" name="icoSize" value="256" checked class="peer sr-only" />
+                  <div class="py-2 text-center rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-600 transition-all">256×256</div>
+                </label>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100">
+              <label class="block text-xs font-semibold text-slate-700 mb-2">비율 맞춤</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="icoFitMode" value="contain" checked class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    여백 유지
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="icoFitMode" value="cover" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    중앙 크롭
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. PDF 옵션 -->
+          <div id="options-pdf" class="option-panel hidden space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-2">용지 및 맞춤 방식</label>
+              <div class="grid grid-cols-1 gap-1.5">
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfLayoutMode" value="a4-auto-fit" checked class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 flex items-center justify-between transition-all">
+                    <span>A4 자동 방향 (비율 유지)</span>
+                    <span class="text-[10px] opacity-75">이미지별 가로/세로 자동</span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfLayoutMode" value="a4-p-fit" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 flex items-center justify-between transition-all">
+                    <span>A4 세로 고정</span>
+                    <span class="text-[10px] opacity-75">잘림 없음</span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfLayoutMode" value="a4-l-fit" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 flex items-center justify-between transition-all">
+                    <span>A4 가로 고정</span>
+                    <span class="text-[10px] opacity-75">잘림 없음</span>
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfLayoutMode" value="fit" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 flex items-center justify-between transition-all">
+                    <span>원본 크기 맞춤</span>
+                    <span class="text-[10px] opacity-75">페이지 = 이미지 크기</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div id="pdfMarginSection" class="pt-3 border-t border-slate-100">
+              <label class="block text-xs font-semibold text-slate-700 mb-2">여백 (mm)</label>
+              <div class="grid grid-cols-4 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMargin" value="0" class="peer sr-only" />
+                  <div class="py-2 px-1 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">없음</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMargin" value="5" class="peer sr-only" />
+                  <div class="py-2 px-1 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">5</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMargin" value="10" checked class="peer sr-only" />
+                  <div class="py-2 px-1 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">10</div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMargin" value="20" class="peer sr-only" />
+                  <div class="py-2 px-1 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">20</div>
+                </label>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100">
+              <label class="block text-xs font-semibold text-slate-700 mb-2">다중 파일 처리</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMergeMode" value="merge" checked class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    하나로 병합
+                  </div>
+                </label>
+                <label class="cursor-pointer">
+                  <input type="radio" name="pdfMergeMode" value="individual" class="peer sr-only" />
+                  <div class="py-2 px-3 rounded-xl border border-slate-200 peer-checked:border-indigo-600 peer-checked:bg-indigo-50/60 peer-checked:text-indigo-700 text-xs font-semibold text-slate-700 text-center transition-all">
+                    개별 저장
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 진행률 바 -->
+          <div id="convertProgressBox" class="hidden pt-1">
+            <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+              <span id="convertStatusText">변환 중...</span>
+              <span id="convertPercentText">0%</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div id="convertProgressBar" class="bg-indigo-600 h-1.5 rounded-full transition-all duration-150" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- 변환 실행 버튼 -->
+          <button type="button" id="convertBtn" disabled
+                  class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer">
+            <span id="convertBtnText">PNG로 변환 및 저장</span>
+          </button>
+
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    const state = {
+      items: [],
+      targetFormat: 'png',
+      isConverting: false
+    };
+
+    const els = {
+      dropZone: document.getElementById('dropZone'),
+      fileInput: document.getElementById('fileInput'),
+      decodingBanner: document.getElementById('decodingBanner'),
+      decodingText: document.getElementById('decodingText'),
+      fileListCard: document.getElementById('fileListCard'),
+      fileCountBadge: document.getElementById('fileCountBadge'),
+      clearAllBtn: document.getElementById('clearAllBtn'),
+      fileList: document.getElementById('fileList'),
+      formatTabs: document.querySelectorAll('.format-tab'),
+      optionPanels: document.querySelectorAll('.option-panel'),
+      icoSelectAllBtn: document.getElementById('icoSelectAllBtn'),
+      pngCustomCard: document.getElementById('pngCustomCard'),
+      pngScaleCustomRadio: document.getElementById('pngScaleCustomRadio'),
+      pngCustomAspectRow: document.getElementById('pngCustomAspectRow'),
+      pngCustomWidth: document.getElementById('pngCustomWidth'),
+      pngCustomHeight: document.getElementById('pngCustomHeight'),
+      pngKeepAspect: document.getElementById('pngKeepAspect'),
+      pdfMarginSection: document.getElementById('pdfMarginSection'),
+      convertProgressBox: document.getElementById('convertProgressBox'),
+      convertStatusText: document.getElementById('convertStatusText'),
+      convertPercentText: document.getElementById('convertPercentText'),
+      convertProgressBar: document.getElementById('convertProgressBar'),
+      convertBtn: document.getElementById('convertBtn'),
+      convertBtnText: document.getElementById('convertBtnText'),
+      toastContainer: document.getElementById('toastContainer')
+    };
+
+    // PDF.js 워커 설정
+    if (typeof window.pdfjsLib !== 'undefined') {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-900 text-white',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white'
+      };
+      toast.className = `${colors[type] || colors.info} px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-medium transition-all duration-200 opacity-0 translate-y-2 pointer-events-auto`;
+      toast.textContent = message;
+      els.toastContainer.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.remove('opacity-0', 'translate-y-2'));
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 200);
+      }, 2800);
+    }
+
+    function getBaseName(filename) {
+      const idx = filename.lastIndexOf('.');
+      return idx > 0 ? filename.substring(0, idx) : filename;
+    }
+
+    function getExtension(filename) {
+      const idx = filename.lastIndexOf('.');
+      return idx > 0 ? filename.substring(idx + 1).toLowerCase() : '';
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // 목록용 작은 썸네일 (원본 크기 dataURL 방지)
+    function makeThumbUrl(canvas, maxSide = 96) {
+      const scale = Math.min(1, maxSide / Math.max(canvas.width, canvas.height));
+      const t = document.createElement('canvas');
+      t.width = Math.max(1, Math.round(canvas.width * scale));
+      t.height = Math.max(1, Math.round(canvas.height * scale));
+      const c = t.getContext('2d');
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(canvas, 0, 0, t.width, t.height);
+      return t.toDataURL('image/png');
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    // PDF 문서를 페이지별 캔버스로 디코딩
+    async function decodePdfFileToCanvases(file) {
+      if (typeof window.pdfjsLib === 'undefined') throw new Error('PDF 디코더 로드 실패');
+      const arrayBuffer = await file.arrayBuffer();
+      const pdfDoc = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      const results = [];
+
+      for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+        const page = await pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 2.0 }); // 고해상도(약 144~192 DPI) 렌더링
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+
+        // 흰색 배경 채우기
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        results.push({
+          canvas,
+          pageNum,
+          totalPages: pdfDoc.numPages
+        });
+      }
+      return results;
+    }
+
+    // 순수 JS TGA 디코더
+    function decodeTgaToCanvas(arrayBuffer) {
+      const data = new Uint8Array(arrayBuffer);
+      const view = new DataView(arrayBuffer);
+      const idLength = data[0];
+      const colorMapType = data[1];
+      const imageType = data[2];
+      const width = view.getUint16(12, true);
+      const height = view.getUint16(14, true);
+      const pixelDepth = data[16];
+      const descriptor = data[17];
+
+      if (colorMapType !== 0 || (imageType !== 2 && imageType !== 3 && imageType !== 10 && imageType !== 11)) {
+        throw new Error('지원하지 않는 TGA 형식');
+      }
+
+      if (![8, 16, 24, 32].includes(pixelDepth) || width === 0 || height === 0) {
+        throw new Error('지원하지 않는 TGA 형식');
+      }
+      const bytesPerPixel = pixelDepth / 8;
+      let offset = 18 + idLength;
+      const totalPixels = width * height;
+      const rgba = new Uint8ClampedArray(totalPixels * 4);
+
+      const readPixel = (pos) => {
+        if (bytesPerPixel === 4) return [data[pos + 2], data[pos + 1], data[pos], data[pos + 3]];
+        if (bytesPerPixel === 3) return [data[pos + 2], data[pos + 1], data[pos], 255];
+        if (bytesPerPixel === 2) {
+          const v = data[pos] | (data[pos + 1] << 8);
+          return [((v >> 10) & 31) * 255 / 31, ((v >> 5) & 31) * 255 / 31, (v & 31) * 255 / 31, 255];
+        }
+        if (bytesPerPixel === 1) return [data[pos], data[pos], data[pos], 255];
+        return [0, 0, 0, 255];
+      };
+
+      let pixelIdx = 0;
+      if (imageType === 2 || imageType === 3) {
+        while (pixelIdx < totalPixels && offset < data.length) {
+          const [r, g, b, a] = readPixel(offset);
+          const out = pixelIdx * 4;
+          rgba[out] = r; rgba[out + 1] = g; rgba[out + 2] = b; rgba[out + 3] = a;
+          offset += bytesPerPixel;
+          pixelIdx++;
+        }
+      } else {
+        while (pixelIdx < totalPixels && offset < data.length) {
+          const packetHeader = data[offset++];
+          const count = (packetHeader & 0x7F) + 1;
+          if (packetHeader & 0x80) {
+            const [r, g, b, a] = readPixel(offset);
+            offset += bytesPerPixel;
+            for (let i = 0; i < count && pixelIdx < totalPixels; i++) {
+              const out = pixelIdx * 4;
+              rgba[out] = r; rgba[out + 1] = g; rgba[out + 2] = b; rgba[out + 3] = a;
+              pixelIdx++;
+            }
+          } else {
+            for (let i = 0; i < count && pixelIdx < totalPixels; i++) {
+              const [r, g, b, a] = readPixel(offset);
+              const out = pixelIdx * 4;
+              rgba[out] = r; rgba[out + 1] = g; rgba[out + 2] = b; rgba[out + 3] = a;
+              offset += bytesPerPixel;
+              pixelIdx++;
+            }
+          }
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.createImageData(width, height);
+
+      const isTopToBottom = (descriptor & 0x20) !== 0;
+      if (isTopToBottom) {
+        imgData.data.set(rgba);
+      } else {
+        const rowBytes = width * 4;
+        for (let y = 0; y < height; y++) {
+          const srcStart = (height - 1 - y) * rowBytes;
+          imgData.data.set(rgba.subarray(srcStart, srcStart + rowBytes), y * rowBytes);
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    async function decodeTiffToCanvas(arrayBuffer) {
+      if (typeof UTIF === 'undefined') throw new Error('TIFF 디코더 로드 실패');
+      const ifds = UTIF.decode(arrayBuffer);
+      if (!ifds || ifds.length === 0) throw new Error('유효하지 않은 TIFF');
+      UTIF.decodeImage(arrayBuffer, ifds[0]);
+      const rgba = UTIF.toRGBA8(ifds[0]);
+      const canvas = document.createElement('canvas');
+      canvas.width = ifds[0].width;
+      canvas.height = ifds[0].height;
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.createImageData(canvas.width, canvas.height);
+      imgData.data.set(rgba);
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    function loadBlobToCanvas(blob) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          const w = img.naturalWidth || img.width || 512;
+          const h = img.naturalHeight || img.height || 512;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          resolve(canvas);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('이미지 디코딩 실패'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function processIncomingFiles(fileList) {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      els.decodingBanner.classList.remove('hidden');
+      let successCount = 0;
+
+      for (const file of files) {
+        els.decodingText.textContent = `불러오는 중: ${file.name}`;
+        const ext = getExtension(file.name);
+
+        try {
+          if (ext === 'pdf' || file.type === 'application/pdf') {
+            const pages = await decodePdfFileToCanvases(file);
+            const baseName = getBaseName(file.name);
+            pages.forEach(({ canvas, pageNum, totalPages }) => {
+              const displayName = totalPages > 1
+                ? `${baseName}_p${pageNum}.pdf`
+                : file.name;
+              const thumbUrl = makeThumbUrl(canvas);
+              state.items.push({
+                id: crypto.randomUUID(),
+                name: displayName,
+                size: file.size,
+                ext: 'PDF',
+                dpi: 144,
+                width: canvas.width,
+                height: canvas.height,
+                canvas,
+                thumbUrl
+              });
+              successCount++;
+            });
+          } else {
+            let canvas;
+            if (ext === 'heic' || ext === 'heif' || file.type === 'image/heic' || file.type === 'image/heif') {
+              if (typeof heic2any === 'undefined') throw new Error('HEIC 디코더 로드 실패');
+              const convertedBlob = await heic2any({ blob: file, toType: 'image/png', quality: 0.95 });
+              const singleBlob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+              canvas = await loadBlobToCanvas(singleBlob);
+            } else if (ext === 'tif' || ext === 'tiff' || file.type === 'image/tiff') {
+              const buffer = await file.arrayBuffer();
+              canvas = await decodeTiffToCanvas(buffer);
+            } else if (ext === 'tga') {
+              const buffer = await file.arrayBuffer();
+              canvas = decodeTgaToCanvas(buffer);
+            } else {
+              canvas = await loadBlobToCanvas(file);
+            }
+
+            const thumbUrl = makeThumbUrl(canvas);
+            state.items.push({
+              id: crypto.randomUUID(),
+              name: file.name,
+              size: file.size,
+              ext: (ext || 'IMG').toUpperCase(),
+              width: canvas.width,
+              height: canvas.height,
+              canvas,
+              thumbUrl
+            });
+            successCount++;
+          }
+        } catch (err) {
+          console.error(err);
+          showToast(`${file.name} 실패`, 'error');
+        }
+      }
+
+      els.decodingBanner.classList.add('hidden');
+      renderFileList();
+      if (successCount > 0) {
+        showToast(`${successCount}개 항목 추가됨`, 'success');
+      }
+    }
+
+    function renderFileList() {
+      const count = state.items.length;
+      els.fileCountBadge.textContent = count;
+      els.convertBtn.disabled = count === 0 || state.isConverting;
+
+      if (count === 0) {
+        els.fileListCard.classList.add('hidden');
+        els.fileList.innerHTML = '';
+        return;
+      }
+
+      els.fileListCard.classList.remove('hidden');
+      els.fileList.innerHTML = state.items.map(item => `
+        <li class="px-4 py-3 flex items-center gap-3 hover:bg-slate-50/70 transition-colors">
+          <div class="w-11 h-11 rounded-lg border border-slate-200 checkerboard overflow-hidden shrink-0 flex items-center justify-center">
+            <img src="${item.thumbUrl}" alt="" class="max-w-full max-h-full object-contain" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(item.name)}</p>
+            <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-400">
+              <span class="font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">${item.ext}</span>
+              <span>${item.width}×${item.height}</span>
+              <span>·</span>
+              <span>${formatBytes(item.size)}</span>
+            </div>
+          </div>
+          <button type="button" data-remove-id="${item.id}" class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors shrink-0" title="삭제">
+            <i class="fa-solid fa-xmark text-xs"></i>
+          </button>
+        </li>
+      `).join('');
+
+      els.fileList.querySelectorAll('[data-remove-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.isConverting) return;
+          const id = btn.dataset.removeId;
+          state.items = state.items.filter(it => it.id !== id);
+          renderFileList();
+        });
+      });
+    }
+
+    // PNG 생성기 (원본 / A4 / -50% / +50% / 임의 크기 PX)
+    function renderItemToPngBlob(item) {
+      return new Promise((resolve, reject) => {
+        const scaleMode = document.querySelector('input[name="pngScaleMode"]:checked').value;
+        const bgMode = document.querySelector('input[name="pngBgMode"]:checked').value;
+
+        const outCanvas = document.createElement('canvas');
+        const ctx = outCanvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        if (scaleMode === 'a4') {
+          const isLandscape = item.width > item.height;
+          const targetW = isLandscape ? 3508 : 2480;
+          const targetH = isLandscape ? 2480 : 3508;
+          outCanvas.width = targetW;
+          outCanvas.height = targetH;
+
+          if (bgMode === 'white') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, targetW, targetH);
+          }
+
+          const scale = Math.min(targetW / item.width, targetH / item.height);
+          const drawW = Math.round(item.width * scale);
+          const drawH = Math.round(item.height * scale);
+          const drawX = Math.round((targetW - drawW) / 2);
+          const drawY = Math.round((targetH - drawH) / 2);
+          ctx.drawImage(item.canvas, drawX, drawY, drawW, drawH);
+        } else if (scaleMode === 'custom') {
+          const rawW = parseInt(els.pngCustomWidth.value, 10);
+          const rawH = parseInt(els.pngCustomHeight.value, 10);
+          const keepAspect = els.pngKeepAspect.checked;
+
+          let targetW = item.width;
+          let targetH = item.height;
+
+          if (rawW > 0 && rawH > 0) {
+            targetW = rawW;
+            targetH = rawH;
+          } else if (rawW > 0) {
+            targetW = rawW;
+            targetH = keepAspect ? Math.max(1, Math.round(rawW * (item.height / item.width))) : item.height;
+          } else if (rawH > 0) {
+            targetH = rawH;
+            targetW = keepAspect ? Math.max(1, Math.round(rawH * (item.width / item.height))) : item.width;
+          } else {
+            return reject(new Error('가로 또는 세로 PX 크기를 입력하세요'));
+          }
+
+          if (targetW > 16384 || targetH > 16384) {
+            return reject(new Error('최대 16384px까지 지정할 수 있습니다'));
+          }
+          outCanvas.width = targetW;
+          outCanvas.height = targetH;
+
+          if (bgMode === 'white') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, targetW, targetH);
+          }
+          ctx.drawImage(item.canvas, 0, 0, targetW, targetH);
+        } else {
+          let factor = 1;
+          if (scaleMode === 'scale50') factor = 0.5;
+          else if (scaleMode === 'scale150') factor = 1.5;
+
+          const targetW = Math.max(1, Math.round(item.width * factor));
+          const targetH = Math.max(1, Math.round(item.height * factor));
+          outCanvas.width = targetW;
+          outCanvas.height = targetH;
+
+          if (bgMode === 'white') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, targetW, targetH);
+          }
+          ctx.drawImage(item.canvas, 0, 0, targetW, targetH);
+        }
+
+        outCanvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('PNG 생성 실패'));
+        }, 'image/png');
+      });
+    }
+
+    // 멀티 레이어 ICO 생성기
+    async function renderItemToIcoBlob(item) {
+      const checkedSizes = Array.from(document.querySelectorAll('input[name="icoSize"]:checked'))
+        .map(cb => parseInt(cb.value, 10))
+        .sort((a, b) => a - b);
+
+      if (checkedSizes.length === 0) throw new Error('아이콘 크기를 선택하세요');
+      const fitMode = document.querySelector('input[name="icoFitMode"]:checked').value;
+      const pngBuffers = [];
+
+      for (const size of checkedSizes) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        const sw = item.width;
+        const sh = item.height;
+
+        if (fitMode === 'cover') {
+          const minSide = Math.min(sw, sh);
+          const sx = (sw - minSide) / 2;
+          const sy = (sh - minSide) / 2;
+          ctx.drawImage(item.canvas, sx, sy, minSide, minSide, 0, 0, size, size);
+        } else {
+          const scale = Math.min(size / sw, size / sh);
+          const dw = sw * scale;
+          const dh = sh * scale;
+          const dx = (size - dw) / 2;
+          const dy = (size - dh) / 2;
+          ctx.drawImage(item.canvas, 0, 0, sw, sh, dx, dy, dw, dh);
+        }
+
+        const pngBlob = await new Promise(res => c.toBlob(res, 'image/png'));
+        const buf = await pngBlob.arrayBuffer();
+        pngBuffers.push({ size, buffer: new Uint8Array(buf) });
+      }
+
+      const count = pngBuffers.length;
+      const headerSize = 6;
+      const dirEntrySize = 16;
+      const dirTotalSize = headerSize + dirEntrySize * count;
+      let totalBytes = dirTotalSize;
+      for (const p of pngBuffers) totalBytes += p.buffer.length;
+
+      const icoBuffer = new ArrayBuffer(totalBytes);
+      const view = new DataView(icoBuffer);
+      const outBytes = new Uint8Array(icoBuffer);
+
+      view.setUint16(0, 0, true);
+      view.setUint16(2, 1, true);
+      view.setUint16(4, count, true);
+
+      let currentOffset = dirTotalSize;
+      for (let i = 0; i < count; i++) {
+        const { size, buffer } = pngBuffers[i];
+        const entryPos = headerSize + i * dirEntrySize;
+        view.setUint8(entryPos + 0, size >= 256 ? 0 : size);
+        view.setUint8(entryPos + 1, size >= 256 ? 0 : size);
+        view.setUint8(entryPos + 2, 0);
+        view.setUint8(entryPos + 3, 0);
+        view.setUint16(entryPos + 4, 1, true);
+        view.setUint16(entryPos + 6, 32, true);
+        view.setUint32(entryPos + 8, buffer.length, true);
+        view.setUint32(entryPos + 12, currentOffset, true);
+
+        outBytes.set(buffer, currentOffset);
+        currentOffset += buffer.length;
+      }
+
+      return new Blob([icoBuffer], { type: 'image/x-icon' });
+    }
+
+    // PDF 생성기
+    // - 페이지 크기는 직접 계산 (jsPDF 내부 상태에 의존하지 않음)
+    // - A4 모드: 여백을 뺀 영역에 비율 유지(contain)로 중앙 배치
+    // - 원본 모드: 페이지 크기 = 이미지 실제 크기 (DPI 반영)
+    function renderItemsToPdfBlob(itemsArray) {
+      if (typeof window.jspdf === 'undefined') throw new Error('PDF 라이브러리 로드 실패');
+      const { jsPDF } = window.jspdf;
+      const layoutMode = document.querySelector('input[name="pdfLayoutMode"]:checked').value;
+      const marginInput = parseFloat(document.querySelector('input[name="pdfMargin"]:checked').value);
+      const marginMm = Number.isFinite(marginInput) ? Math.max(0, marginInput) : 10;
+      const A4_W = 210, A4_H = 297;
+      const TARGET_DPI = 300; // A4 맞춤 시 이미지를 300DPI 이하로 최적화
+      let doc = null;
+
+      itemsArray.forEach((item, index) => {
+        const mmPerPx = 25.4 / (item.dpi || 96);
+        const imgW_mm = item.width * mmPerPx;
+        const imgH_mm = item.height * mmPerPx;
+
+        let pageW, pageH, orientation, format, margin;
+        if (layoutMode === 'fit') {
+          pageW = imgW_mm;
+          pageH = imgH_mm;
+          orientation = pageW > pageH ? 'l' : 'p';
+          format = [pageW, pageH];
+          margin = 0;
+        } else {
+          if (layoutMode === 'a4-l-fit') orientation = 'l';
+          else if (layoutMode === 'a4-p-fit') orientation = 'p';
+          else orientation = item.width > item.height ? 'l' : 'p';
+          pageW = orientation === 'l' ? A4_H : A4_W;
+          pageH = orientation === 'l' ? A4_W : A4_H;
+          format = 'a4';
+          margin = Math.min(marginMm, (Math.min(pageW, pageH) - 10) / 2);
+        }
+
+        if (index === 0) {
+          doc = new jsPDF({ orientation, unit: 'mm', format, compress: true });
+        } else {
+          doc.addPage(format, orientation);
+        }
+
+        const availW = Math.max(1, pageW - margin * 2);
+        const availH = Math.max(1, pageH - margin * 2);
+        const scale = layoutMode === 'fit' ? 1 : Math.min(availW / imgW_mm, availH / imgH_mm);
+        const drawW = imgW_mm * scale;
+        const drawH = imgH_mm * scale;
+        const drawX = (pageW - drawW) / 2;
+        const drawY = (pageH - drawH) / 2;
+
+        // JPEG는 투명도를 지원하지 않으므로 흰 배경으로 합성, 필요 시 300DPI로 축소
+        let pxW = item.width, pxH = item.height;
+        if (layoutMode !== 'fit') {
+          const maxPxW = Math.ceil(drawW / 25.4 * TARGET_DPI);
+          if (maxPxW < pxW) {
+            pxW = Math.max(1, maxPxW);
+            pxH = Math.max(1, Math.round(item.height * (pxW / item.width)));
+          }
+        }
+        const flat = document.createElement('canvas');
+        flat.width = pxW;
+        flat.height = pxH;
+        const fCtx = flat.getContext('2d');
+        fCtx.imageSmoothingEnabled = true;
+        fCtx.imageSmoothingQuality = 'high';
+        fCtx.fillStyle = '#ffffff';
+        fCtx.fillRect(0, 0, pxW, pxH);
+        fCtx.drawImage(item.canvas, 0, 0, pxW, pxH);
+
+        doc.addImage(flat.toDataURL('image/jpeg', 0.92), 'JPEG', drawX, drawY, drawW, drawH);
+      });
+
+      return doc.output('blob');
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function updateProgress(percent, text) {
+      els.convertProgressBar.style.width = `${percent}%`;
+      els.convertPercentText.textContent = `${Math.round(percent)}%`;
+      if (text) els.convertStatusText.textContent = text;
+    }
+
+    async function executeBatchConversion() {
+      if (state.items.length === 0 || state.isConverting) return;
+
+      state.isConverting = true;
+      els.convertBtn.disabled = true;
+      els.convertProgressBox.classList.remove('hidden');
+      updateProgress(5, '변환 준비...');
+
+      const format = state.targetFormat;
+      const total = state.items.length;
+
+      try {
+        if (format === 'pdf') {
+          const mergeMode = document.querySelector('input[name="pdfMergeMode"]:checked').value;
+          if (mergeMode === 'merge') {
+            updateProgress(45, 'PDF 생성 중...');
+            await new Promise(r => setTimeout(r, 30));
+            const pdfBlob = renderItemsToPdfBlob(state.items);
+            const filename = total === 1 ? `${getBaseName(state.items[0].name)}.pdf` : `merged_${total}.pdf`;
+            updateProgress(100, '완료');
+            triggerDownload(pdfBlob, filename);
+          } else {
+            const generatedFiles = [];
+            for (let i = 0; i < total; i++) {
+              const item = state.items[i];
+              updateProgress(((i + 0.5) / total) * 90, `${i + 1}/${total}`);
+              await new Promise(r => setTimeout(r, 15));
+              const pdfBlob = renderItemsToPdfBlob([item]);
+              generatedFiles.push({ name: `${getBaseName(item.name)}.pdf`, blob: pdfBlob });
+            }
+            await deliverFiles(generatedFiles, 'pdf');
+          }
+        } else {
+          const generatedFiles = [];
+          for (let i = 0; i < total; i++) {
+            const item = state.items[i];
+            updateProgress(((i + 0.5) / total) * 90, `${i + 1}/${total}`);
+            await new Promise(r => setTimeout(r, 15));
+            const blob = format === 'png'
+              ? await renderItemToPngBlob(item)
+              : await renderItemToIcoBlob(item);
+            generatedFiles.push({ name: `${getBaseName(item.name)}.${format}`, blob });
+          }
+          await deliverFiles(generatedFiles, format);
+        }
+
+        showToast('저장 완료', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || '변환 오류', 'error');
+      } finally {
+        state.isConverting = false;
+        els.convertBtn.disabled = state.items.length === 0;
+        setTimeout(() => {
+          els.convertProgressBox.classList.add('hidden');
+          updateProgress(0, '');
+        }, 1200);
+      }
+    }
+
+    async function deliverFiles(fileEntries, formatExt) {
+      if (fileEntries.length === 1) {
+        updateProgress(100, '완료');
+        triggerDownload(fileEntries[0].blob, fileEntries[0].name);
+      } else {
+        updateProgress(95, 'ZIP 압축 중...');
+        if (typeof JSZip === 'undefined') throw new Error('ZIP 라이브러리 오류');
+        const zip = new JSZip();
+        const usedNames = new Map();
+        for (const entry of fileEntries) {
+          let finalName = entry.name;
+          if (usedNames.has(finalName)) {
+            const count = usedNames.get(finalName) + 1;
+            usedNames.set(finalName, count);
+            finalName = `${getBaseName(entry.name)}_${count}.${formatExt}`;
+          } else {
+            usedNames.set(finalName, 1);
+          }
+          zip.file(finalName, entry.blob);
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        updateProgress(100, '완료');
+        triggerDownload(zipBlob, `converted_${formatExt}_${fileEntries.length}.zip`);
+      }
+    }
+
+    function initEvents() {
+      els.dropZone.addEventListener('click', () => els.fileInput.click());
+      els.fileInput.addEventListener('change', (e) => {
+        processIncomingFiles(e.target.files);
+        els.fileInput.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(evtName => {
+        els.dropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          els.dropZone.classList.add('border-indigo-500', 'bg-indigo-50/40');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        els.dropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          els.dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/40');
+        });
+      });
+
+      els.dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer?.files?.length) processIncomingFiles(e.dataTransfer.files);
+      });
+
+      window.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        const files = [];
+        for (const item of items) {
+          if (item.kind === 'file') {
+            const f = item.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+        if (files.length > 0) processIncomingFiles(files);
+      });
+
+      els.clearAllBtn.addEventListener('click', () => {
+        if (state.isConverting) return;
+        state.items = [];
+        renderFileList();
+      });
+
+      els.formatTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const fmt = tab.dataset.format;
+          state.targetFormat = fmt;
+
+          els.formatTabs.forEach(t => {
+            if (t === tab) {
+              t.classList.add('active', 'bg-white', 'text-indigo-600', 'shadow-sm');
+              t.classList.remove('text-slate-600');
+            } else {
+              t.classList.remove('active', 'bg-white', 'text-indigo-600', 'shadow-sm');
+              t.classList.add('text-slate-600');
+            }
+          });
+
+          els.optionPanels.forEach(panel => {
+            panel.classList.toggle('hidden', panel.id !== `options-${fmt}`);
+          });
+
+          els.convertBtnText.textContent = `${fmt.toUpperCase()}로 변환 및 저장`;
+        });
+      });
+
+      els.icoSelectAllBtn.addEventListener('click', () => {
+        const checkboxes = document.querySelectorAll('input[name="icoSize"]');
+        const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+        checkboxes.forEach(cb => cb.checked = !allChecked);
+      });
+
+      function syncPngCustomCardState() {
+        const isCustom = els.pngScaleCustomRadio.checked;
+        els.pngCustomCard.classList.toggle('border-indigo-600', isCustom);
+        els.pngCustomCard.classList.toggle('bg-indigo-50/60', isCustom);
+        els.pngCustomCard.classList.toggle('border-slate-200', !isCustom);
+        els.pngCustomCard.classList.toggle('bg-white', !isCustom);
+        els.pngCustomAspectRow.classList.toggle('hidden', !isCustom);
+      }
+
+      document.querySelectorAll('input[name="pngScaleMode"]').forEach(radio => {
+        radio.addEventListener('change', syncPngCustomCardState);
+      });
+
+      // 가로/세로 공란 클릭 및 입력 시 자동으로 '직접 입력' 모드 활성화
+      [els.pngCustomWidth, els.pngCustomHeight].forEach(input => {
+        input.addEventListener('focus', () => {
+          if (!els.pngScaleCustomRadio.checked) {
+            els.pngScaleCustomRadio.checked = true;
+            syncPngCustomCardState();
+          }
+        });
+      });
+
+      els.pngCustomCard.addEventListener('click', (e) => {
+        if (e.target.tagName !== 'INPUT') {
+          els.pngScaleCustomRadio.checked = true;
+          syncPngCustomCardState();
+          els.pngCustomWidth.focus();
+        }
+      });
+
+      els.pngCustomWidth.addEventListener('input', () => {
+        if (!els.pngKeepAspect.checked || !state.items[0]) return;
+        const w = parseInt(els.pngCustomWidth.value, 10);
+        if (w > 0) {
+          els.pngCustomHeight.value = Math.max(1, Math.round(w * (state.items[0].height / state.items[0].width)));
+        } else {
+          els.pngCustomHeight.value = '';
+        }
+      });
+
+      els.pngCustomHeight.addEventListener('input', () => {
+        if (!els.pngKeepAspect.checked || !state.items[0]) return;
+        const h = parseInt(els.pngCustomHeight.value, 10);
+        if (h > 0) {
+          els.pngCustomWidth.value = Math.max(1, Math.round(h * (state.items[0].width / state.items[0].height)));
+        } else {
+          els.pngCustomWidth.value = '';
+        }
+      });
+
+      // PDF 원본 크기 맞춤 선택 시 여백 옵션 비활성화 처리
+      document.querySelectorAll('input[name="pdfLayoutMode"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          const isOriginal = e.target.value === 'fit';
+          els.pdfMarginSection.classList.toggle('opacity-40', isOriginal);
+          els.pdfMarginSection.classList.toggle('pointer-events-none', isOriginal);
+        });
+      });
+
+      els.convertBtn.addEventListener('click', executeBatchConversion);
+    }
+
+    // 드롭존 밖에 파일을 떨어뜨려도 브라우저가 파일을 열어버리지 않도록 방지
+    ['dragover', 'drop'].forEach(evt => window.addEventListener(evt, (e) => {
+      if (!els.dropZone.contains(e.target)) e.preventDefault();
+    }));
+
+    window.addEventListener('DOMContentLoaded', initEvents);
+  </script>
+</body>
+</html>
