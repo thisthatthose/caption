@@ -1,0 +1,20 @@
+{
+  "name": "Daijou Pro-Audio Console",
+  "short_name": "Daijou",
+  "description": "Daijou 오디오·영상 플레이어 (EQ, 구간반복, 가사, 라이브러리)",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "ko",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#090a0c",
+  "theme_color": "#0b0c0e",
+  "categories": ["music", "entertainment"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
