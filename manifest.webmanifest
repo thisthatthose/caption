@@ -1,0 +1,25 @@
+{
+  "name": "Daijou Live Caption",
+  "short_name": "Daijou Caption",
+  "description": "실시간 음성 인식 + 문맥 기반 다중 엔진 번역 자막 PWA (영상 오버레이 지원)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101113",
+  "theme_color": "#111214",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
